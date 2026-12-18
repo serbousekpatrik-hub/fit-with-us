@@ -9,17 +9,19 @@ const level = f => f < 0.5 ? ['Volno', 'ok'] : f < 0.8 ? ['Středně plno', 'mid
 
 export default function App() {
   const [session, setSession] = useState(undefined)
+  const [recovery, setRecovery] = useState(false)
 
   useEffect(() => {
     if (!configured) return
     supabase.auth.getSession().then(({ data }) => setSession(data.session))
-    const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s))
+    const { data } = supabase.auth.onAuthStateChange((e, s) => { setSession(s); if (e === 'PASSWORD_RECOVERY') setRecovery(true) })
     return () => data.subscription.unsubscribe()
   }, [])
 
   if (!configured) return <Shell><p className="msg">Aplikace ještě není napojená na databázi. Doplňte VITE_SUPABASE_URL a VITE_SUPABASE_KEY.</p></Shell>
   if (session === undefined) return <Shell><p className="msg">Načítám…</p></Shell>
   if (!session) return <Shell><Auth /></Shell>
+  if (recovery) return <Shell><NewPassword done={() => setRecovery(false)} /></Shell>
   return <Main user={session.user} />
 }
 
@@ -99,10 +101,36 @@ function Auth() {
   )
 }
 
+function NewPassword({ done, cancel }) {
+  const [pw, setPw] = useState('')
+  const [pw2, setPw2] = useState('')
+  const [msg, setMsg] = useState(null)
+  const [busy, setBusy] = useState(false)
+  async function save(e) {
+    e.preventDefault()
+    if (pw !== pw2) return setMsg(['err', 'Hesla se neshodují.'])
+    setBusy(true)
+    const { error } = await supabase.auth.updateUser({ password: pw })
+    setBusy(false)
+    if (error) return setMsg(['err', czError(error.message)])
+    done()
+  }
+  return (
+    <form className="auth" onSubmit={save}>
+      <h1>Nové heslo</h1>
+      <label>Nové heslo<input type="password" required minLength={8} value={pw} onChange={e => setPw(e.target.value)} autoComplete="new-password" /></label>
+      <label>Nové heslo znovu<input type="password" required minLength={8} value={pw2} onChange={e => setPw2(e.target.value)} autoComplete="new-password" /></label>
+      {msg && <p className={'msg ' + msg[0]}>{msg[1]}</p>}
+      <div className="actions"><button className="primary" disabled={busy}>{busy ? 'Moment…' : 'Uložit heslo'}</button>{cancel && <button type="button" onClick={cancel}>Zrušit</button>}</div>
+    </form>
+  )
+}
+
 function czError(m) {
   if (/Invalid login/i.test(m)) return 'Špatný e-mail nebo heslo.'
   if (/already registered/i.test(m)) return 'Tento e-mail už je zaregistrovaný. Zkuste se přihlásit.'
   if (/Email not confirmed/i.test(m)) return 'Nejdřív potvrďte registraci odkazem z e-mailu.'
+  if (/should be different/i.test(m)) return 'Nové heslo musí být jiné než staré.'
   if (/Password should be/i.test(m)) return 'Heslo musí mít aspoň 8 znaků.'
   return m
 }
@@ -228,6 +256,7 @@ function Profile({ user, profile, gyms, reload }) {
   const [tx, setTx] = useState([])
   const [visits, setVisits] = useState([])
   const [edit, setEdit] = useState(false)
+  const [pwd, setPwd] = useState(false)
 
   useEffect(() => {
     supabase.from('member_cards').select('*').eq('active', true).maybeSingle().then(({ data }) => setCard(data))
@@ -280,12 +309,13 @@ function Profile({ user, profile, gyms, reload }) {
       )) : <p className="note">Zatím žádné návštěvy.</p>}
 
       <h2>Moje údaje</h2>
-      {edit ? <EditProfile profile={profile} done={() => { setEdit(false); reload() }} /> : <>
+      {pwd ? <NewPassword done={() => setPwd(false)} cancel={() => setPwd(false)} /> : edit ? <EditProfile profile={profile} done={() => { setEdit(false); reload() }} /> : <>
         <div className="row"><div>Jméno</div><div className="r">{profile.full_name}</div></div>
         <div className="row"><div>E-mail</div><div className="r">{user.email}</div></div>
         <div className="row"><div>Telefon</div><div className="r">{profile.phone}</div></div>
         <div className="actions">
           <button onClick={() => setEdit(true)}>Upravit údaje</button>
+          <button onClick={() => setPwd(true)}>Změnit heslo</button>
           <button onClick={() => supabase.auth.signOut()}>Odhlásit se</button>
         </div>
       </>}
