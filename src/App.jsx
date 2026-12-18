@@ -4,6 +4,7 @@ import { supabase, configured } from './supabase.js'
 const kc = n => new Intl.NumberFormat('cs-CZ', { style: 'currency', currency: 'CZK', maximumFractionDigits: 0 }).format(n)
 const dt = s => new Date(s).toLocaleString('cs-CZ', { weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })
 const tm = s => new Date(s).toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' })
+const appUrl = () => location.origin + location.pathname
 const level = f => f < 0.5 ? ['Volno', 'ok'] : f < 0.8 ? ['Středně plno', 'mid'] : ['Plno', 'full']
 
 export default function App() {
@@ -58,12 +59,12 @@ function Auth() {
       if (!/^\+?\d{9,15}$/.test(phone)) { setBusy(false); return setMsg(['err', 'Zadejte platné telefonní číslo, například +420 777 123 456.']) }
       const res = await supabase.auth.signUp({
         email: f.email, password: f.password,
-        options: { data: { full_name: f.full_name.trim(), phone, home_gym_id: f.home_gym_id } }
+        options: { emailRedirectTo: appUrl(), data: { full_name: f.full_name.trim(), phone, home_gym_id: f.home_gym_id } }
       })
       error = res.error
       if (!error && !res.data.session) setMsg(['ok', 'Hotovo. Poslali jsme vám e-mail, potvrďte v něm registraci a pak se přihlaste.'])
     } else {
-      ({ error } = await supabase.auth.resetPasswordForEmail(f.email, { redirectTo: location.origin }))
+      ({ error } = await supabase.auth.resetPasswordForEmail(f.email, { redirectTo: appUrl() }))
       if (!error) setMsg(['ok', 'Pokud u nás účet máte, poslali jsme vám odkaz na nové heslo.'])
     }
     if (error) setMsg(['err', czError(error.message)])
